@@ -1,5 +1,11 @@
 # SQL Database Agent
 
+🚀 Live Demo
+
+Try the application here:
+
+SQL Database Agent – https://sql-database-agent-tidsc72eprwfrc9cyrvrwn.streamlit.app/
+
 An AI-powered SQL Database Agent that converts natural language questions into SQL queries and returns database insights.
 
 ## Features
