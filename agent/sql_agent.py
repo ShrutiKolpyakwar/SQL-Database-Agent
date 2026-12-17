@@ -1,25 +1,17 @@
 
-import os
 import json
 import re
 
-from dotenv import load_dotenv
 from groq import Groq
 
 from database.connection import engine
 from tools.schema_tool import get_database_schema
 from tools.sql_tool import execute_sql, RESTRICTED_COLUMNS
 from agent.prompts import SYSTEM_PROMPT
+from utils.config import GROQ_API_KEY
 
 
-load_dotenv()
-
-api_key = os.getenv("GROQ_API_KEY")
-
-if not api_key:
-    raise ValueError("GROQ_API_KEY missing in .env file")
-
-client = Groq(api_key=api_key)
+client = Groq(api_key=GROQ_API_KEY)
 
 MODEL = "openai/gpt-oss-120b"
 MAX_RETRIES = 3
