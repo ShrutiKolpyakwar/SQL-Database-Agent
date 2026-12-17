@@ -1,14 +1,17 @@
-
 import streamlit as st
 import pandas as pd
 import plotly.express as px
 import json
-import os
 from pathlib import Path
 from groq import Groq
 
-from agent.sql_agent import ask_database
+from database.db_setup import create_database
+from utils.config import GROQ_API_KEY
 
+# Create sample database before loading read-only engine
+create_database()
+
+from agent.sql_agent import ask_database
 
 # -------------------- PAGE CONFIG --------------------
 
@@ -86,7 +89,7 @@ def get_dashboard_metrics():
 def generate_followups(question, answer):
 
     try:
-        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        client = Groq(api_key=GROQ_API_KEY)
 
         response = client.chat.completions.create(
             model="openai/gpt-oss-120b",
@@ -141,7 +144,7 @@ Generate 3 follow-up questions.
 def generate_business_insights(metrics):
 
     try:
-        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        client = Groq(api_key=GROQ_API_KEY)
 
         response = client.chat.completions.create(
             model="openai/gpt-oss-120b",
