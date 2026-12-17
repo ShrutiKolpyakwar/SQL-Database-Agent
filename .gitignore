@@ -1,2 +1,20 @@
-chat_history.json
+# Environment variables
 .env
+.env.*
+!.env.example
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Chat history
+chat_history.json
+
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environments
+venv/
+.venv/

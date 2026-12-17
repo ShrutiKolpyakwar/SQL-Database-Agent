@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -40,14 +41,52 @@ def save_chat():
     )
 
 
+# -------------------- DASHBOARD METRICS --------------------
+
+def get_dashboard_metrics():
+    import sqlite3
+
+    db_path = Path(__file__).parent / "database" / "company.db"
+
+    connection = sqlite3.connect(
+        f"file:{db_path.as_posix()}?mode=ro",
+        uri=True
+    )
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("SELECT COUNT(*) FROM users")
+        total_users = cursor.fetchone()[0]
+
+        cursor.execute("SELECT COUNT(*) FROM orders")
+        total_orders = cursor.fetchone()[0]
+
+        cursor.execute("SELECT COALESCE(SUM(amount), 0) FROM orders")
+        total_revenue = cursor.fetchone()[0]
+
+        average_order = (
+            total_revenue / total_orders
+            if total_orders > 0 else 0
+        )
+
+        return {
+            "users": total_users,
+            "orders": total_orders,
+            "revenue": total_revenue,
+            "average": average_order
+        }
+
+    finally:
+        connection.close()
+
+
 # -------------------- FOLLOW-UP GENERATOR --------------------
 
 def generate_followups(question, answer):
 
     try:
-        client = Groq(
-            api_key=os.getenv("GROQ_API_KEY")
-        )
+        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
         response = client.chat.completions.create(
             model="openai/gpt-oss-120b",
@@ -94,6 +133,48 @@ Generate 3 follow-up questions.
 
     except Exception as e:
         print("Follow-up Error:", e)
+        return []
+
+
+# -------------------- BUSINESS INSIGHTS --------------------
+
+def generate_business_insights(metrics):
+
+    try:
+        client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+        response = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=[
+                {
+                    "role": "system",
+                    "content": """
+You are a business data analyst.
+Analyze the supplied database metrics.
+Generate 3 short, useful business insights.
+Use only the supplied data.
+Do not invent trends or comparisons.
+Return one insight per line.
+"""
+                },
+                {
+                    "role": "user",
+                    "content": f"Database metrics: {json.dumps(metrics)}"
+                }
+            ],
+            temperature=0.2
+        )
+
+        content = response.choices[0].message.content or ""
+
+        return [
+            line.strip("- •123456789. ")
+            for line in content.splitlines()
+            if line.strip()
+        ][:3]
+
+    except Exception as e:
+        print("Insights Error:", e)
         return []
 
 
@@ -188,24 +269,28 @@ with st.sidebar:
         st.session_state.pending_question = None
 
         save_chat()
-
         st.rerun()
 
 
-# -------------------- KPI SECTION --------------------
+# -------------------- SMART KPI DASHBOARD --------------------
 
-st.markdown("### 📊 Analytics Overview")
+st.markdown("### 📊 Smart Analytics Dashboard")
 
-col1, col2, col3 = st.columns(3)
+metrics = get_dashboard_metrics()
+
+col1, col2, col3, col4 = st.columns(4)
 
 with col1:
-    st.metric("AI Engine", "Groq LLM", "Online")
+    st.metric("👥 Total Users", f"{metrics['users']:,}")
 
 with col2:
-    st.metric("Database Tables", "2", "Connected")
+    st.metric("💰 Total Revenue", f"₹{metrics['revenue']:,.2f}")
 
 with col3:
-    st.metric("Query Engine", "Active", "Ready")
+    st.metric("🛒 Total Orders", f"{metrics['orders']:,}")
+
+with col4:
+    st.metric("📈 Average Order Value", f"₹{metrics['average']:,.2f}")
 
 st.divider()
 
@@ -247,6 +332,8 @@ if question:
             "content": output["answer"],
             "sql": output["sql"],
             "result": output["result"],
+            "attempts": output.get("attempts", 1),
+            "retry_history": output.get("retry_history", []),
             "followups": followups
         })
 
@@ -276,16 +363,70 @@ for index, msg in enumerate(st.session_state.messages):
 
         if msg["role"] == "assistant":
 
+            # Execution status
+
+            if msg.get("attempts"):
+                attempts = msg.get("attempts", 1)
+                retry_history = msg.get("retry_history", [])
+                result = msg.get("result", [])
+
+                if isinstance(result, dict) and "error" in result:
+                    st.error(
+                        f"Request blocked or query failed. "
+                        f"Total attempts: {attempts}"
+                    )
+
+                elif retry_history:
+                    st.warning(
+                        f"AI corrected the SQL and successfully retried. "
+                        f"Total execution attempts: {attempts}"
+                    )
+
+                else:
+                    st.success(
+                        f"SQL executed successfully in {attempts} attempt(s)."
+                    )
             # Generated SQL
+
             if msg.get("sql"):
 
                 with st.expander("🔍 View Generated SQL"):
+
                     st.code(
                         msg["sql"],
                         language="sql"
                     )
 
+            # SQL Correction History
+
+            retry_history = msg.get("retry_history", [])
+
+            if retry_history:
+
+                with st.expander("🤖 View AI Self-Correction History"):
+
+                    for retry_index, retry in enumerate(retry_history):
+
+                        st.markdown(
+                            f"**Failed Attempt {retry.get('attempt', retry_index + 1)}**"
+                        )
+
+                        st.code(
+                            retry.get("sql", ""),
+                            language="sql"
+                        )
+
+                        st.error(
+                            f"SQL Error: {retry.get('error', 'Unknown error')}"
+                        )
+
+                    st.info(
+                        f"AI correction process completed in "
+                        f"{msg.get('attempts', 1)} execution attempts."
+                    )
+
             # Query Results
+
             result = msg.get("result")
 
             if isinstance(result, list):
@@ -303,6 +444,7 @@ for index, msg in enumerate(st.session_state.messages):
                         )
 
                     # Data Visualization
+
                     numeric_cols = df.select_dtypes(
                         include="number"
                     ).columns.tolist()
@@ -311,7 +453,7 @@ for index, msg in enumerate(st.session_state.messages):
                         exclude="number"
                     ).columns.tolist()
 
-                    if numeric_cols and text_cols:
+                    if numeric_cols and text_cols and len(df) > 1:
 
                         st.markdown("#### 📈 Data Visualization")
 
@@ -352,7 +494,12 @@ for index, msg in enumerate(st.session_state.messages):
                 else:
                     st.info("No records found.")
 
+            elif isinstance(result, dict) and result.get("error"):
+
+                st.error(f"Query Error: {result['error']}")
+
             # Suggested Follow-up Questions
+
             followups = msg.get("followups", [])
 
             if followups:
